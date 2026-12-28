@@ -2,74 +2,134 @@ import MapKit
 import SwiftUI
 
 @main
-struct UnslopApp: App {
+struct GeoportUnslopApp: App {
     var body: some Scene {
         WindowGroup { ContentView() }
     }
 }
 
+extension Point {
+    init(_ coordinate: CLLocationCoordinate2D) {
+        self.init(latitude: coordinate.latitude, longitude: coordinate.longitude)
+    }
+    var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }
+}
+
 struct ContentView: View {
     @State private var model = Model()
+    @State private var library = Library()
     @State private var camera = MapCameraPosition.userLocation(fallback: .automatic)
     @State private var query = ""
     @State private var isSearching = false
     @State private var results: [MKMapItem] = []
+    @State private var showsLibrary = false
 
     var body: some View {
         NavigationStack {
-            MapReader { map in
-                Map(position: $camera) {
-                    UserAnnotation()
-                    if let pin = model.pin {
-                        Marker("", coordinate: pin)
+            map
+                .safeAreaInset(edge: .bottom, spacing: 0) { Controls(model: model, showRoute: showRoute) }
+                .searchable(text: $query, isPresented: $isSearching,
+                            placement: .navigationBarDrawer(displayMode: .always), prompt: "Place or coordinates")
+                .searchSuggestions { suggestions }
+                .onSubmit(of: .search) {
+                    if let point = parseCoordinate(query) ?? results.first.map({ Point($0.location.coordinate) }) { choose(point) }
+                }
+                .task(id: query) { await search() }
+                .task(id: model.plan) { await model.updateRoute() }
+                .onChange(of: model.trip != nil || model.isWalking) { _, isMoving in
+                    if isMoving { camera = .userLocation(fallback: camera) }
+                }
+                .navigationTitle("geoport-unslop")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Saved", systemImage: "bookmark") { showsLibrary = true }
                     }
+                    ToolbarItem(placement: .topBarTrailing) { SetupMenu(model: model) }
                 }
-                .onTapGesture { point in
-                    model.pin = map.convert(point, from: .local)
-                }
-            }
-            .safeAreaInset(edge: .bottom) { Controls(model: model) }
-            .searchable(text: $query, isPresented: $isSearching,
-                        placement: .navigationBarDrawer(displayMode: .always), prompt: "Place or coordinates")
-            .searchSuggestions {
-                ForEach(results, id: \.self) { item in
-                    Button { show(item.location.coordinate) } label: {
-                        VStack(alignment: .leading) {
-                            Text(item.name ?? "Unnamed place")
-                            if let address = item.address?.fullAddress {
-                                Text(address).font(.footnote).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .tint(.primary)
-                }
-            }
-            .onSubmit(of: .search) {
-                if let position = parseCoordinate(query) {
-                    show(CLLocationCoordinate2D(latitude: position.latitude, longitude: position.longitude))
-                } else if let first = results.first {
-                    show(first.location.coordinate)
-                }
-            }
-            .task(id: query) { await search() }
-            .navigationTitle("Unslop")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                Menu("Setup", systemImage: "ellipsis") {
-                    Button("Pair again", systemImage: "iphone") { model.pair() }
-                        .disabled(model.status != .idle)
-                    Link(destination: VPN.app) { Label("Get Clash Mi", systemImage: "arrow.down.app") }
-                    Link(destination: VPN.profile) { Label("Add loopback profile", systemImage: "network") }
-                }
-            }
+                .sheet(isPresented: $showsLibrary) { LibraryView(library: library, model: model, open: open) }
         }
     }
 
-    private func show(_ coordinate: CLLocationCoordinate2D) {
-        model.pin = coordinate
-        camera = .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: 2000, longitudinalMeters: 2000))
+    private var map: some View {
+        MapReader { proxy in
+            Map(position: $camera) {
+                UserAnnotation()
+                if model.mode == .route {
+                    if let route = model.route {
+                        MapPolyline(coordinates: route.points.map(\.coordinate)).stroke(.blue, lineWidth: 5)
+                        ForEach(route.lights, id: \.self) { light in
+                            Annotation("", coordinate: route.position(at: light).coordinate) {
+                                Image(systemName: "light.beacon.max.fill").font(.caption2).foregroundStyle(.red)
+                                    .padding(3).background(.white, in: .circle)
+                            }
+                        }
+                    }
+                    ForEach(Array(model.plan.stops.enumerated()), id: \.offset) { index, stop in
+                        Marker("", monogram: Text("\(index + 1)"), coordinate: stop.coordinate).tint(.blue)
+                    }
+                } else if let pin = model.pin {
+                    Marker("", coordinate: pin.coordinate)
+                }
+            }
+            .onTapGesture { position in
+                if let coordinate = proxy.convert(position, from: .local) { add(Point(coordinate)) }
+            }
+            .onMapCameraChange { model.mapHeading = $0.camera.heading }
+        }
+    }
+
+    private var suggestions: some View {
+        ForEach(results, id: \.self) { item in
+            Button { choose(Point(item.location.coordinate)) } label: {
+                VStack(alignment: .leading) {
+                    Text(item.name ?? "Unnamed place")
+                    if let address = item.address?.fullAddress {
+                        Text(address).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .tint(.primary)
+        }
+    }
+
+    /// A tap on the map: a stop in Route mode, otherwise the selected place.
+    private func add(_ point: Point) {
+        guard model.mode == .route else { return model.pin = point }
+        guard model.trip == nil else { return }
+        if model.plan.track != nil { model.plan.track = nil }
+        model.plan.stops.append(point)
+    }
+
+    private func choose(_ point: Point) {
+        add(point)
+        show([point])
         isSearching = false
         query = ""
+    }
+
+    private func open(_ saved: Saved) {
+        switch saved.item {
+        case .place(let point):
+            model.mode = .place
+            model.pin = point
+            show([point])
+        case .route(let plan):
+            model.mode = .route
+            model.plan = plan
+            model.speed = plan.transport.speed
+            showRoute()
+        }
+    }
+
+    private func showRoute() { show(model.plan.track ?? model.plan.stops) }
+
+    private func show(_ points: [Point]) {
+        let area = points.reduce(MKMapRect.null) { $0.union(MKMapRect(origin: MKMapPoint($1.coordinate), size: MKMapSize())) }
+        guard !area.isNull else { return }
+        // At least 2 km across, with room around the edges.
+        let least = 2000 * MKMapPointsPerMeterAtLatitude(points[0].latitude)
+        camera = .rect(area.insetBy(dx: -max(area.width * 0.2, (least - area.width) / 2), dy: -max(area.height * 0.2, (least - area.height) / 2)))
     }
 
     private func search() async {
@@ -83,83 +143,59 @@ struct ContentView: View {
     }
 }
 
-enum VPN {
-    static let app = URL(string: "https://apps.apple.com/app/clash-mi/id6744321968")!
-    static let connect = URL(string: "clashmi://connect")!
-    static let profile = URL(string: "clashmi://install-config?url=https%3A%2F%2Fraw.githubusercontent.com%2FStikDebug%2FStikDebug%2Fa70698fb4d720c8dfcbe98b444e28ebfb8fe2b36%2Floopback.yaml&name=loopback.yaml")!
-}
-
-private struct Controls: View {
+struct LibraryView: View {
+    let library: Library
     let model: Model
-    @Environment(\.openURL) private var openURL
+    let open: (Saved) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var isNaming = false
+
+    private var current: Saved.Item? {
+        if model.mode == .route { return model.route == nil ? nil : .route(model.plan) }
+        return (model.pin ?? model.live).map { .place($0) }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
-                if let detail {
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+        NavigationStack {
+            List {
+                ForEach(library.items) { saved in
+                    Button {
+                        open(saved)
+                        dismiss()
+                    } label: {
+                        switch saved.item {
+                        case .place: Label(saved.name, systemImage: "mappin")
+                        case .route: Label(saved.name, systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                        }
+                    }
+                    .tint(.primary)
+                    .disabled(model.trip != nil)
                 }
-                if let error = model.error {
-                    Text(error.message).font(.subheadline).foregroundStyle(.red)
+                .onDelete { library.items.remove(atOffsets: $0) }
+            }
+            .overlay {
+                if library.items.isEmpty {
+                    ContentUnavailableView("Nothing saved", systemImage: "bookmark",
+                                           description: Text("Choose a place or draw a route, then tap Save."))
                 }
             }
-            HStack(spacing: 12) { buttons }
-                .controlSize(.large)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .background(.regularMaterial)
-    }
-
-    private var title: String {
-        switch model.status {
-        case .pairing: "Waiting for you in Settings"
-        case .starting: model.live == nil ? "Connecting…" : "Reconnecting…"
-        case .active: "Simulating"
-        case .stopping: "Stopping…"
-        case .idle: !model.isPaired ? "Not paired yet" : model.pin == nil ? "Real location" : "Selected place"
-        }
-    }
-
-    private var detail: String? {
-        if model.status == .pairing {
-            return "Open Privacy & Security › Developer Mode and tap “Pair with \(Pairing.hostName)”."
-        }
-        guard model.isPaired else { return "Pairing lets the app set this iPhone’s location. You do it once." }
-        guard let shown = model.live ?? model.pin else { return "Tap the map or search to choose a place." }
-        return String(format: "%.5f, %.5f", shown.latitude, shown.longitude)
-    }
-
-    @ViewBuilder private var buttons: some View {
-        if model.status == .pairing {
-            Button("Cancel", role: .cancel) { model.cancelPairing() }.buttonStyle(.bordered)
-        } else if !model.isPaired {
-            wide("Pair this iPhone") { model.pair() }
-        } else {
-            if model.live != nil || model.status == .starting {
-                if hasMoved { wide("Move here") { model.simulate() } }
-                Button(role: .destructive) { model.stop() } label: { Text("Stop").frame(maxWidth: .infinity) }
-                    .buttonStyle(.bordered)
-                    .disabled(model.status == .stopping)
-            } else {
-                wide("Simulate") { model.simulate() }.disabled(model.pin == nil || model.status != .idle)
-            }
-            if model.error?.needsVPN == true {
-                Button("Turn on VPN") {
-                    openURL(VPN.connect) { opened in if !opened { openURL(VPN.app) } }
+            .navigationTitle("Saved")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(model.mode == .route ? "Save route" : "Save place") { isNaming = true }.disabled(current == nil)
                 }
-                .buttonStyle(.bordered)
+            }
+            .alert("Name", isPresented: $isNaming) {
+                TextField("Name", text: $name)
+                Button("Save") {
+                    if let current { library.items.append(Saved(name: name.isEmpty ? "Unnamed" : name, item: current)) }
+                    name = ""
+                }
+                Button("Cancel", role: .cancel) { name = "" }
             }
         }
-    }
-
-    private var hasMoved: Bool {
-        guard model.status == .active, let pin = model.pin, let live = model.live else { return false }
-        return pin.latitude != live.latitude || pin.longitude != live.longitude
-    }
-
-    private func wide(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(title).frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
     }
 }

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds build/Unslop.ipa, unsigned: SideStore, AltStore or Xcode signs it at install time.
+# Builds build/geoport-unslop.ipa, unsigned: SideStore, AltStore or Xcode signs it at install time.
 # Needs Xcode 27 with the iOS platform installed.
 set -e
 cd "$(dirname "$0")"
@@ -22,10 +22,10 @@ if [ ! -d vendor/DDI ]; then
     mv vendor/DDI.part vendor/DDI
 fi
 
-xcodebuild -quiet -project Unslop.xcodeproj -scheme Unslop -configuration Release \
+xcodebuild -quiet -project geoport-unslop.xcodeproj -scheme geoport-unslop -configuration Release \
     -destination 'generic/platform=iOS' -derivedDataPath build/derived CODE_SIGNING_ALLOWED=NO build
 
-rm -rf build/Payload build/Unslop.ipa && mkdir build/Payload
-cp -R build/derived/Build/Products/Release-iphoneos/Unslop.app build/Payload/
-(cd build && zip -qr Unslop.ipa Payload && rm -rf Payload)
-ls -lh build/Unslop.ipa
+rm -rf build/Payload build/geoport-unslop.ipa && mkdir build/Payload
+cp -R build/derived/Build/Products/Release-iphoneos/geoport-unslop.app build/Payload/
+(cd build && zip -qr geoport-unslop.ipa Payload && rm -rf Payload)
+ls -lh build/geoport-unslop.ipa

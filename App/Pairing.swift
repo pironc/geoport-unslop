@@ -9,7 +9,7 @@ import idevice
 /// Settings › Privacy & Security › Developer Mode, and connects back once the user taps it.
 @MainActor
 final class Pairing {
-    nonisolated static let hostName = "Unslop"
+    nonisolated static let hostName = "geoport-unslop"
 
     private var service: NetService?
     private var listener: Int32 = -1
@@ -19,7 +19,7 @@ final class Pairing {
         let granted = await localNetwork.request()
         try Task.checkCancellation()
         guard granted else {
-            throw Failure(message: "Allow Local Network for Unslop in Settings, then try again.")
+            throw Failure(message: "Allow Local Network for geoport-unslop in Settings, then try again.")
         }
 
         var host: OpaquePointer?
