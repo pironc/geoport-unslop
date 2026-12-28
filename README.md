@@ -10,6 +10,22 @@ Sets the location of your own iPhone. One app runs on the iPhone itself, the oth
 
 No account, no licence, no limits, no version check, no analytics. Not affiliated with GeoPort.
 
+## Install with an AI agent
+
+Connect the iPhone to the Mac with a cable. Copy this text with the button in its corner, and paste it into Claude Code
+or another agent that can run commands on your Mac:
+
+```text
+Install geoport-unslop for me. It sets the location of my own iPhone, which is connected to this Mac with a cable.
+Clone https://github.com/pironc/geoport-unslop into ~/geoport-unslop, or update it if it is already there.
+Then read INSTALL.md in that folder and follow it from top to bottom.
+Do everything you can yourself, and check each step before the next one.
+When a step needs me, tell me exactly what to tap and wait. Never ask me for my Apple ID or password.
+```
+
+The agent builds both apps and guides you through what only you can do, such as signing in with your Apple ID.
+[INSTALL.md](INSTALL.md) has every step, so you can also follow it yourself.
+
 ## Build
 
 On a Mac with Xcode 27 and its iOS platform installed:
