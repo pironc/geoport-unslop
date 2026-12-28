@@ -4,7 +4,11 @@ import SwiftUI
 @main
 struct GeoportUnslopApp: App {
     var body: some Scene {
+        #if os(macOS)
+        Window("geoport-unslop", id: "main") { ContentView() }.defaultSize(width: 900, height: 800)
+        #else
         WindowGroup { ContentView() }
+        #endif
     }
 }
 
@@ -18,7 +22,12 @@ extension Point {
 struct ContentView: View {
     @State private var model = Model()
     @State private var library = Library()
+    #if os(macOS)
+    @State private var camera = MapCameraPosition.automatic
+    #else
     @State private var camera = MapCameraPosition.userLocation(fallback: .automatic)
+    #endif
+    @State private var visible: MKCoordinateRegion?
     @State private var query = ""
     @State private var isSearching = false
     @State private var results: [MKMapItem] = []
@@ -28,40 +37,72 @@ struct ContentView: View {
         NavigationStack {
             map
                 .safeAreaInset(edge: .bottom, spacing: 0) { Controls(model: model, showRoute: showRoute) }
-                .searchable(text: $query, isPresented: $isSearching,
-                            placement: .navigationBarDrawer(displayMode: .always), prompt: "Place or coordinates")
+                .searchable(text: $query, isPresented: $isSearching, placement: searchPlacement, prompt: "Place or coordinates")
                 .searchSuggestions { suggestions }
                 .onSubmit(of: .search) {
                     if let point = parseCoordinate(query) ?? results.first.map({ Point($0.location.coordinate) }) { choose(point) }
                 }
                 .task(id: query) { await search() }
                 .task(id: model.plan) { await model.updateRoute() }
+                .task { await model.watchReadiness() }
+                .navigationTitle("geoport-unslop")
+                #if os(macOS)
+                .onChange(of: model.live) { follow() }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                    model.stopBeforeQuitting()
+                }
+                #else
                 .onChange(of: model.trip != nil || model.isWalking) { _, isMoving in
                     if isMoving { camera = .userLocation(fallback: camera) }
                 }
-                .navigationTitle("geoport-unslop")
                 .navigationBarTitleDisplayMode(.inline)
+                #endif
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItem(placement: .navigation) {
                         Button("Saved", systemImage: "bookmark") { showsLibrary = true }
                     }
-                    ToolbarItem(placement: .topBarTrailing) { SetupMenu(model: model) }
+                    #if os(iOS)
+                    ToolbarItem(placement: .primaryAction) { SetupMenu(model: model) }
+                    #endif
                 }
                 .sheet(isPresented: $showsLibrary) { LibraryView(library: library, model: model, open: open) }
         }
     }
 
+    private var searchPlacement: SearchFieldPlacement {
+        #if os(macOS)
+        .toolbar
+        #else
+        .navigationBarDrawer(displayMode: .always)
+        #endif
+    }
+
+    /// Moves the map when the simulated position is about to leave it.
+    private func follow() {
+        guard let live = model.live?.coordinate, let visible else { return }
+        let isInside = abs(live.latitude - visible.center.latitude) < visible.span.latitudeDelta * 0.35
+            && abs(live.longitude - visible.center.longitude) < visible.span.longitudeDelta * 0.35
+        if !isInside { camera = .region(MKCoordinateRegion(center: live, span: visible.span)) }
+    }
+
     private var map: some View {
         MapReader { proxy in
             Map(position: $camera) {
+                #if os(macOS)
+                if let live = model.live {
+                    Annotation("", coordinate: live.coordinate) {
+                        Circle().fill(.blue).stroke(.white, lineWidth: 3).frame(width: 18, height: 18).shadow(radius: 2)
+                    }
+                }
+                #else
                 UserAnnotation()
+                #endif
                 if model.mode == .route {
                     if let route = model.route {
                         MapPolyline(coordinates: route.points.map(\.coordinate)).stroke(.blue, lineWidth: 5)
                         ForEach(route.lights, id: \.self) { light in
                             Annotation("", coordinate: route.position(at: light).coordinate) {
-                                Image(systemName: "light.beacon.max.fill").font(.caption2).foregroundStyle(.red)
-                                    .padding(3).background(.white, in: .circle)
+                                Circle().fill(.red).stroke(.white, lineWidth: 2).frame(width: 10, height: 10)
                             }
                         }
                     }
@@ -75,7 +116,10 @@ struct ContentView: View {
             .onTapGesture { position in
                 if let coordinate = proxy.convert(position, from: .local) { add(Point(coordinate)) }
             }
-            .onMapCameraChange { model.mapHeading = $0.camera.heading }
+            .onMapCameraChange {
+                model.mapHeading = $0.camera.heading
+                visible = $0.region
+            }
         }
     }
 
@@ -117,7 +161,6 @@ struct ContentView: View {
         case .route(let plan):
             model.mode = .route
             model.plan = plan
-            model.speed = plan.transport.speed
             showRoute()
         }
     }
@@ -181,7 +224,11 @@ struct LibraryView: View {
                 }
             }
             .navigationTitle("Saved")
+            #if os(macOS)
+            .frame(minWidth: 360, minHeight: 320)
+            #else
             .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

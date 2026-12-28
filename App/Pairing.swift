@@ -1,6 +1,7 @@
 // Pairs the app with the iPhone it runs on, without a computer (iOS 27 and later).
 // Derived from StikDebug (AGPL-3.0), https://github.com/StikDebug/StikDebug
 
+#if os(iOS)
 import Foundation
 import Network
 import idevice
@@ -157,3 +158,4 @@ private final class LocalNetwork {
         continuation = nil
     }
 }
+#endif

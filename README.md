@@ -1,50 +1,78 @@
-# Unslop
+# geoport-unslop
 
-Sets the location of your own iPhone, from the iPhone. Pick a place, tap Simulate, tap Stop.
+Sets the location of your own iPhone. One app runs on the iPhone itself, the other on a Mac, over cable or Wi-Fi.
 
-No account, no licence, no limits, no version check, no analytics. The only server the simulation
-needs is Apple's: iOS asks it to approve the developer disk image after each restart. Maps and search are Apple Maps.
+- **Place**: tap the map, or search for a place or for coordinates like `43.238, 76.945`.
+- **Route**: tap stops and follow the streets on foot, by bike or by car, or import a GPX file. It can obey speed limits,
+  stop at red lights, go back and forth or loop. You can change the speed on the way, pause, and export the route as GPX.
+- **Walk**: steer with the on-screen joystick, or with the left stick of an Xbox or PlayStation controller.
+- **Saved**: keep places and routes for later.
 
-Needs iOS 27 or later. Not affiliated with GeoPort.
+No account, no licence, no limits, no version check, no analytics. Not affiliated with GeoPort.
 
 ## Build
 
 On a Mac with Xcode 27 and its iOS platform installed:
 
 ```sh
-./build.sh   # makes build/Unslop.ipa
-./test.sh    # checks the coordinate parser
+./build.sh   # makes build/geoport-unslop.ipa and build/geoport-unslop.app
+./test.sh    # checks the route logic
 ```
 
-The IPA is unsigned. SideStore, AltStore or Xcode signs it with your Apple ID when you install it.
+## Mac
 
-## How long it stays installed
+Open `build/geoport-unslop.app`. It uses `devicectl`, Apple's own tool from Xcode, so Xcode has to stay installed.
+
+1. On the iPhone, turn on Developer Mode in Settings › Privacy & Security.
+2. Connect the iPhone with a cable once, unlock it and trust the Mac. After that, Wi-Fi works too.
+
+The iPhone needs no app, no VPN and no renewal for this. Bluetooth is not possible: iOS offers this service only over
+cable and Wi-Fi. Quitting the app brings the real location back.
+
+## iPhone
+
+Needs iOS 27 or later.
+
+### Install and renew
+
+The IPA is unsigned. [SideStore](https://docs.sidestore.io) signs it with your Apple ID, and renews it on the phone.
 
 | Signed with | Lasts |
 |---|---|
-| Free Apple ID | 7 days. SideStore can renew it on the phone before it expires. |
+| Free Apple ID | 7 days. SideStore renews it in the background, or when you tap the days counter in My Apps. |
 | Apple Developer Program, $99 a year | 1 year |
 
-iOS 27 has no way to install an IPA forever.
+iOS 27 has no way to install an IPA forever. The ⋯ menu shows how long this copy still works, and opens SideStore.
 
-## Set up, once
+### Set up, once
 
 1. Turn on Developer Mode in Settings › Privacy & Security.
 2. In the app, open the ⋯ menu and tap **Get Clash Mi**, then **Add loopback profile**. In Clash Mi, select
-   `loopback.yaml` and turn the VPN on. iOS does not let an app reach its own developer service directly.
-   This profile sends one address, 10.7.0.1, back to the phone. Everything else goes out as usual.
-3. On Wi-Fi, tap **Pair this iPhone**. Then, in Settings › Privacy & Security › Developer Mode, tap **Pair with Unslop**.
+   `loopback.yaml` and turn the VPN on.
+3. On Wi-Fi, tap **Pair this iPhone**. Then, in Settings › Privacy & Security › Developer Mode, tap **Pair with geoport-unslop**.
 
 Changing the phone's passcode cancels the pairing. Use **Pair again** in the ⋯ menu.
 
-## Use
+### The VPN
 
-Tap the map, or search for a place or for coordinates like `43.238, 76.945`. Then tap **Simulate**.
-Keep the VPN on. Without Wi-Fi, turn on Airplane Mode while it connects, then turn it off.
+iOS does not let an app reach its own phone's developer service directly. The loopback profile sends one address,
+10.7.0.1, back to the phone. Everything else goes out as usual, and no VPN company is involved.
+
+iOS allows one VPN at a time, so another VPN has to be off while you simulate. The app shows whether the loopback works.
+Without Wi-Fi, turn on Airplane Mode while it connects, then turn it off.
 
 The real location comes back when you tap **Stop**. If it does not, restart the phone.
 
+## Who the apps talk to
+
+- Apple: maps, search, and approving the developer disk image after each restart of the phone.
+- [routing.openstreetmap.de](https://routing.openstreetmap.de): receives the stops of a route that follows streets.
+- [overpass-api.de](https://overpass-api.de): receives the line of a route, if you turn on speed limits or traffic lights.
+
+Speed limits and lights are only as complete as OpenStreetMap. Where a limit is missing, your chosen speed counts.
+
 ## Credits
 
-The connection and pairing code is derived from [StikDebug](https://github.com/StikDebug/StikDebug), and uses the Rust library
-[idevice](https://github.com/jkcoxson/idevice). Licensed under the [AGPL-3.0](LICENSE), like StikDebug.
+The connection and pairing code on the iPhone is derived from [StikDebug](https://github.com/StikDebug/StikDebug), and uses the Rust
+library [idevice](https://github.com/jkcoxson/idevice). Streets, speed limits and lights are © OpenStreetMap contributors.
+Coastlines in the icon are from Natural Earth. Licensed under the [AGPL-3.0](LICENSE), like StikDebug.

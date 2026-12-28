@@ -1,6 +1,19 @@
-import CoreLocation
+import Foundation
 import GameController
 import Observation
+
+struct Failure: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+/// Whether a simulation can work right now.
+enum Readiness: Equatable {
+    case checking
+    case ready(String)
+    case unpaired
+    case blocked(String, needsVPN: Bool = false)
+}
 
 @MainActor @Observable
 final class Model {
@@ -8,14 +21,16 @@ final class Model {
     enum Mode: String, CaseIterable { case place = "Place", route = "Route", walk = "Walk" }
 
     private(set) var status = Status.idle
-    private(set) var isPaired = FileManager.default.fileExists(atPath: Device.pairingFile.path)
+    private(set) var readiness = Readiness.checking
     /// Where the simulation currently puts this iPhone.
     private(set) var live: Point?
     private(set) var error: Failure?
 
     var mode = Mode.place
     var pin: Point?
-    var plan = Plan()
+    var plan = Plan() {
+        didSet { if plan.transport != oldValue.transport { speed = plan.transport.speed } }
+    }
     /// km/h
     var speed = Transport.walk.speed
     private(set) var route: Route?
@@ -30,7 +45,9 @@ final class Model {
     var mapHeading = 0.0
 
     private let device = Device()
+    #if os(iOS)
     private let pairing = Pairing()
+    #endif
     private let keepAlive = KeepAlive()
     private var task: Task<Void, Never>?
     private var position: Point?
@@ -40,8 +57,17 @@ final class Model {
         GCController.shouldMonitorBackgroundEvents = true
     }
 
+    /// Runs as long as the app is on screen.
+    func watchReadiness() async {
+        while !Task.isCancelled {
+            if status == .idle { readiness = await device.readiness() }
+            try? await Task.sleep(for: .seconds(4))
+        }
+    }
+
     // MARK: Pairing
 
+    #if os(iOS)
     func pair() {
         error = nil
         status = .pairing
@@ -50,7 +76,7 @@ final class Model {
         task = Task {
             do {
                 try await pairing.run()
-                isPaired = true
+                readiness = await device.readiness()
             } catch {
                 report(error)
             }
@@ -63,6 +89,7 @@ final class Model {
         task?.cancel()
         pairing.cancel()
     }
+    #endif
 
     // MARK: Planning a route
 
@@ -129,15 +156,18 @@ final class Model {
         status = .starting
         keepAlive.start()
         task = Task {
-            var last = ContinuousClock.now
-            // Once a second, like a real GPS. This also notices a dropped connection and reopens it.
+            var last = ContinuousClock.now, sent = last
+            // Once a second, like a real GPS.
             while !Task.isCancelled {
                 let now = ContinuousClock.now
                 move(for: min((now - last) / .seconds(1), 2))
                 last = now
                 guard let position else { return }
                 do {
-                    try await device.simulate(latitude: position.latitude, longitude: position.longitude)
+                    if position != live || status != .active || now - sent > Device.refresh {
+                        try await device.simulate(position)
+                        sent = now
+                    }
                     guard !Task.isCancelled else { return }
                     live = position
                     error = nil
@@ -149,7 +179,7 @@ final class Model {
                     guard live != nil else { return end() }
                     status = .starting
                 }
-                try? await Task.sleep(for: .seconds(1))
+                try? await Task.sleep(until: now + .seconds(1), clock: .continuous)
             }
         }
     }
@@ -184,6 +214,15 @@ final class Model {
         }
     }
 
+    #if os(macOS)
+    /// The iPhone would otherwise keep the simulated position after this app is gone.
+    func stopBeforeQuitting() {
+        guard live != nil else { return }
+        task?.cancel()
+        device.stopNow()
+    }
+    #endif
+
     private func end() {
         live = nil
         position = nil
@@ -203,27 +242,5 @@ final class Model {
     private func report(_ error: Error) {
         guard !(error is CancellationError) else { return }
         self.error = error as? Failure ?? Failure(message: error.localizedDescription)
-    }
-}
-
-/// iOS suspends an app soon after it leaves the screen, which would end the simulation.
-/// An app that is receiving location updates keeps running.
-@MainActor
-private final class KeepAlive {
-    private let manager = CLLocationManager()
-
-    var isDenied: Bool { [.denied, .restricted].contains(manager.authorizationStatus) }
-
-    func start() {
-        manager.requestWhenInUseAuthorization()
-        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
-        manager.pausesLocationUpdatesAutomatically = false
-        manager.allowsBackgroundLocationUpdates = true
-        manager.startUpdatingLocation()
-    }
-
-    func stop() {
-        manager.stopUpdatingLocation()
-        manager.allowsBackgroundLocationUpdates = false
     }
 }

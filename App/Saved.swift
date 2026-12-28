@@ -28,7 +28,11 @@ struct Saved: Codable, Identifiable {
 
 @MainActor @Observable
 final class Library {
-    private static let file = URL.documentsDirectory.appending(path: "saved.json")
+    private static let file: URL = {
+        let folder = URL.applicationSupportDirectory.appending(path: "geoport-unslop")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appending(path: "saved.json")
+    }()
 
     var items: [Saved] = (try? JSONDecoder().decode([Saved].self, from: Data(contentsOf: file))) ?? [] {
         didSet { try? JSONEncoder().encode(items).write(to: Self.file, options: .atomic) }

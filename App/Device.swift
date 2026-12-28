@@ -1,16 +1,12 @@
 // Connection to this iPhone's own developer service, and location simulation through it.
 // Derived from StikDebug (AGPL-3.0), https://github.com/StikDebug/StikDebug
 
+#if os(iOS)
+import CoreLocation
 import Foundation
 import Network
 import dnssd
 import idevice
-
-struct Failure: LocalizedError {
-    let message: String
-    var needsVPN = false
-    var errorDescription: String? { message }
-}
 
 /// Turns an error returned by the Rust library into a Swift error.
 func check(_ error: UnsafeMutablePointer<IdeviceFfiError>?, _ step: String) throws {
@@ -23,6 +19,8 @@ func check(_ error: UnsafeMutablePointer<IdeviceFfiError>?, _ step: String) thro
 /// All state is confined to `queue`: the library calls block, and its handles are not thread safe.
 final class Device: @unchecked Sendable {
     static let pairingFile = URL.documentsDirectory.appending(path: "pairing.plist")
+    /// How often to send the same position again. This notices a dropped connection.
+    static let refresh = Duration.seconds(5)
 
     /// iOS refuses a direct connection from an app to its own developer service.
     /// The loopback VPN sends this address back to the iPhone, so it looks like a remote computer.
@@ -33,16 +31,23 @@ final class Device: @unchecked Sendable {
     private var handshake: OpaquePointer?
     private var simulation: OpaquePointer?
 
+    func readiness() async -> Readiness {
+        guard FileManager.default.fileExists(atPath: Self.pairingFile.path) else { return .unpaired }
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global().async { continuation.resume(returning: Loopback.check(address: Self.address)) }
+        }
+    }
+
     /// Sets the location, connecting first if there is no working connection.
-    func simulate(latitude: Double, longitude: Double) async throws {
+    func simulate(_ point: Point) async throws {
         try await onQueue { [self] in
             if let simulation {
-                do { return try check(location_simulation_set(simulation, latitude, longitude), "Set location") }
+                do { return try check(location_simulation_set(simulation, point.latitude, point.longitude), "Set location") }
                 catch { disconnect() }
             }
             do {
                 try connect()
-                try check(location_simulation_set(simulation, latitude, longitude), "Set location")
+                try check(location_simulation_set(simulation, point.latitude, point.longitude), "Set location")
             } catch {
                 disconnect()
                 throw error
@@ -97,7 +102,7 @@ final class Device: @unchecked Sendable {
 
     private func openTunnel() throws {
         guard let port = PortSearch(address: Self.address).run() else {
-            throw Failure(message: "The loopback VPN is off, or you are on mobile data. Without Wi-Fi, turn on Airplane Mode while connecting.", needsVPN: true)
+            throw Failure(message: "This iPhone did not answer. Check the loopback VPN. Without Wi-Fi, turn on Airplane Mode while connecting.")
         }
 
         var pairing: OpaquePointer?
@@ -195,3 +200,64 @@ private final class PortSearch: @unchecked Sendable {
         connection.start(queue: queue)
     }
 }
+
+/// Tells whether the loopback VPN works, before anything depends on it.
+private enum Loopback {
+    static func check(address: String) -> Readiness {
+        if reachesItself(through: address) { return .ready("Ready") }
+        return hasVPN
+            ? .blocked("Another VPN is on. iOS allows one at a time, so switch to Clash Mi while you simulate.", needsVPN: true)
+            : .blocked("The loopback VPN is off. Simulating needs it.", needsVPN: true)
+    }
+
+    /// Opens a port here and connects to it through the VPN.
+    private static func reachesItself(through address: String) -> Bool {
+        guard let listener = try? NWListener(using: .tcp) else { return false }
+        let queue = DispatchQueue(label: "loopback"), listening = DispatchSemaphore(value: 0), connected = DispatchSemaphore(value: 0)
+        listener.newConnectionHandler = { $0.cancel() }
+        listener.stateUpdateHandler = { if case .ready = $0 { listening.signal() } }
+        listener.start(queue: queue)
+        defer { listener.cancel() }
+        guard listening.wait(timeout: .now() + 1) == .success, let port = listener.port else { return false }
+        let connection = NWConnection(host: NWEndpoint.Host(address), port: port, using: .tcp)
+        connection.stateUpdateHandler = { if case .ready = $0 { connected.signal() } }
+        connection.start(queue: queue)
+        defer { connection.cancel() }
+        return connected.wait(timeout: .now() + 1) == .success
+    }
+
+    /// iOS has tunnels of its own, but only a VPN gives one an IPv4 address.
+    private static var hasVPN: Bool {
+        var first: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&first) == 0 else { return false }
+        defer { freeifaddrs(first) }
+        return sequence(first: first) { $0?.pointee.ifa_next }.contains { item in
+            guard let item = item?.pointee, item.ifa_addr?.pointee.sa_family == sa_family_t(AF_INET) else { return false }
+            let name = String(cString: item.ifa_name)
+            return ["utun", "ipsec", "ppp"].contains { name.hasPrefix($0) }
+        }
+    }
+}
+
+/// iOS suspends an app soon after it leaves the screen, which would end the simulation.
+/// An app that is receiving location updates keeps running.
+@MainActor
+final class KeepAlive {
+    private let manager = CLLocationManager()
+
+    var isDenied: Bool { [.denied, .restricted].contains(manager.authorizationStatus) }
+
+    func start() {
+        manager.requestWhenInUseAuthorization()
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        manager.pausesLocationUpdatesAutomatically = false
+        manager.allowsBackgroundLocationUpdates = true
+        manager.startUpdatingLocation()
+    }
+
+    func stop() {
+        manager.stopUpdatingLocation()
+        manager.allowsBackgroundLocationUpdates = false
+    }
+}
+#endif

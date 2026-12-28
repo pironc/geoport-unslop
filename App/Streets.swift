@@ -16,13 +16,19 @@ enum Streets {
         struct Answer: Decodable {
             struct Route: Decodable { let geometry: Geometry }
             struct Geometry: Decodable { let coordinates: [[Double]] }
+            struct Stop: Decodable { let distance: Double }
             let routes: [Route]?
+            let waypoints: [Stop]?
         }
         let path = stops.map { "\($0.longitude),\($0.latitude)" }.joined(separator: ";")
         let url = URL(string: "https://routing.openstreetmap.de/routed-\(transport.profile)/route/v1/driving/\(path)?overview=full&geometries=geojson")!
         let answer: Answer = try await fetch(URLRequest(url: url), from: "The street router")
         guard let line = answer.routes?.first?.geometry.coordinates, line.count > 1 else {
             throw Failure(message: "No streets connect these stops. Turn off Follow streets to use straight lines.")
+        }
+        // The router moves each stop to the nearest street, however far that is.
+        if let far = answer.waypoints?.firstIndex(where: { $0.distance > 1000 }) {
+            throw Failure(message: "Stop \(far % stops.count + 1) is more than 1 km from a street. Move it, or turn off Follow streets.")
         }
         return line.map { Point(latitude: $0[1], longitude: $0[0]) }
     }

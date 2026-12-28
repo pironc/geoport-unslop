@@ -1,3 +1,4 @@
+#if os(iOS)
 import SwiftUI
 
 /// Links to the two apps that this one depends on.
@@ -37,3 +38,4 @@ struct SetupMenu: View {
         }
     }
 }
+#endif
