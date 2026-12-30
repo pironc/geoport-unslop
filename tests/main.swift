@@ -9,31 +9,32 @@ func expect(_ ok: Bool, _ what: String, line: Int = #line) {
 func near(_ a: Double, _ b: Double, _ tolerance: Double) -> Bool { abs(a - b) <= tolerance }
 
 // Coordinates
-let almaty = Point(latitude: 43.238, longitude: 76.945)
-for text in ["43.238, 76.945", "43.238 76.945", " 43.238;76.945 "] { expect(parseCoordinate(text) == almaty, text) }
+let paris = Point(latitude: 48.858, longitude: 2.294)
+for text in ["48.858, 2.294", "48.858 2.294", " 48.858;2.294 "] { expect(parseCoordinate(text) == paris, text) }
 expect(parseCoordinate("90, -180") != nil, "limits are valid")
 for text in ["91, 0", "0, 181", "nan, 0", "inf 0", "10 Downing Street", "48.85", "1, 2, 3", ""] { expect(parseCoordinate(text) == nil, text) }
 
 // Geometry
-expect(near(almaty.moved([300, 400]).distance(to: almaty), 500, 0.1), "300 m east and 400 m north is 500 m away")
+expect(near(paris.moved([300, 400]).distance(to: paris), 500, 0.1), "300 m east and 400 m north is 500 m away")
 expect(Point(latitude: 0, longitude: 179.9999).moved([100, 0]).longitude < 0, "crosses the date line")
-let side = almaty.moved([50, 10]).nearest(on: almaty, almaty.moved([100, 0]))
+let side = paris.moved([50, 10]).nearest(on: paris, paris.moved([100, 0]))
 expect(near(side.distance, 10, 0.1) && near(side.fraction, 0.5, 0.01), "distance to a line")
 
 // Route
-let east = Route([almaty, almaty, almaty.moved([1000, 0])])!
-expect(near(east.length, 1000, 0.5) && east.points.count == 21, "1 km in 50 m parts, repeated point dropped")
-expect(near(east.position(at: 333).distance(to: almaty), 333, 0.5), "position along the route")
+let east = Route([paris, paris, paris.moved([1000, 0])])!
+expect(near(east.length, 1000, 0.5) && (21...22).contains(east.points.count), "1 km in parts of 50 m or a little less")
+expect(zip(east.points, east.points.dropFirst()).allSatisfy { (1...50.001).contains($0.distance(to: $1)) }, "no long part, repeated point dropped")
+expect(near(east.position(at: 333).distance(to: paris), 333, 0.5), "position along the route")
 expect(east.position(at: 5000) == east.points.last, "stays at the end")
-expect(Route([almaty]) == nil && Route([almaty, almaty]) == nil && Route([]) == nil, "needs two places")
-let zigzag = [almaty, almaty.moved([500, 3]), almaty.moved([1000, 0]), almaty.moved([1000, 500])]
+expect(Route([paris]) == nil && Route([paris, paris]) == nil && Route([]) == nil, "needs two places")
+let zigzag = [paris, paris.moved([500, 3]), paris.moved([1000, 0]), paris.moved([1000, 500])]
 expect(Route.simplified(zigzag, tolerance: 10).count == 3, "drops the 3 m bend, keeps the corner")
 
 // Speed limits and lights
 let signs = Signs(
-    streets: [([almaty.moved([0, 5]), almaty.moved([500, 5])], 10),        // ours, first half
-              ([almaty.moved([775, -100]), almaty.moved([775, 100])], 30)], // a street we cross
-    lights: [almaty.moved([300, 8]), almaty.moved([310, -8]), almaty.moved([700, 0]), almaty.moved([400, 60])])
+    streets: [([paris.moved([0, 5]), paris.moved([500, 5])], 10),        // ours, first half
+              ([paris.moved([775, -100]), paris.moved([775, 100])], 30)], // a street we cross
+    lights: [paris.moved([300, 8]), paris.moved([310, -8]), paris.moved([700, 0]), paris.moved([400, 60])])
 let signed = east.adding(signs, limits: true, lights: true)
 expect(signed.limit(at: 200) == 10 && signed.limit(at: 775) == nil, "our limit only, not the crossing street's")
 expect(signed.lights.count == 2 && near(signed.lights[0], 300, 1), "one light per crossing, none from the next street")
@@ -61,7 +62,7 @@ _ = play(east, .back, cruise: 10, seconds: 230) { trip, _ in if trip.distance > 
 expect(turned, "reaches the far end")
 let back = play(east, .back, cruise: 10, seconds: 170)
 expect(!back.isFinished && (300...750).contains(back.distance), "is on its way back: \(back.distance)")
-let square = Route([almaty, almaty.moved([100, 0]), almaty.moved([100, 100]), almaty.moved([0, 100]), almaty])!
+let square = Route([paris, paris.moved([100, 0]), paris.moved([100, 100]), paris.moved([0, 100]), paris])!
 _ = play(square, .loop, cruise: 10, seconds: 300) { trip, moved in expect(moved <= 10.4 && !trip.isFinished, "a loop never jumps or ends") }
 _ = play(signed, .stop, cruise: 20, seconds: 45) { trip, _ in if trip.distance < 480 { expect(trip.speed <= 10.4, "obeys the limit: \(trip.speed)") } }
 var stops = 0

@@ -257,7 +257,7 @@ enum GPX {
     }
 }
 
-/// Reads "43.238, 76.945" or "43.238 76.945". Returns nil for anything that is not a valid position.
+/// Reads "48.858, 2.294" or "48.858 2.294". Returns nil for anything that is not a valid position.
 func parseCoordinate(_ text: String) -> Point? {
     let parts = text.split { $0 == "," || $0 == ";" || $0.isWhitespace }.map { Double($0) }
     guard parts.count == 2, let latitude = parts[0], let longitude = parts[1],
