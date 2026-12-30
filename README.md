@@ -2,7 +2,7 @@
 
 Sets the location of your own iPhone. One app runs on the iPhone itself, the other on a Mac, over cable or Wi-Fi.
 
-- **Place**: tap the map, or search for a place or for coordinates like `43.238, 76.945`.
+- **Place**: tap the map, or search for a place or for coordinates like `48.8584, 2.2945`.
 - **Route**: tap stops and follow the streets on foot, by bike or by car, or import a GPX file. It can obey speed limits,
   stop at red lights, go back and forth or loop. You can change the speed on the way, pause, and export the route as GPX.
 - **Walk**: steer with the on-screen joystick, or with the left stick of an Xbox or PlayStation controller.
@@ -51,14 +51,18 @@ Needs iOS 27 or later.
 
 ### Install and renew
 
-The IPA is unsigned. [SideStore](https://docs.sidestore.io) signs it with your Apple ID, and renews it on the phone.
+The IPA is unsigned. [iloader](https://github.com/nab138/iloader) signs it with your Apple ID and installs it over the cable, with
+**Import IPA**.
 
 | Signed with | Lasts |
 |---|---|
-| Free Apple ID | 7 days. SideStore renews it in the background, or when you tap the days counter in My Apps. |
+| Free Apple ID | 7 days. Import the same IPA again to renew it. |
 | Apple Developer Program, $99 a year | 1 year |
 
-iOS 27 has no way to install an IPA forever. The ⋯ menu shows how long this copy still works, and opens SideStore.
+iOS 27 has no way to install an IPA forever. The ⋯ menu shows how long this copy still works.
+
+[SideStore](https://sidestore.io) can renew it on the phone, without a Mac. Signing in to SideStore has failed for many people since
+November 2026, with error -45063. Part 6 of [INSTALL.md](INSTALL.md) has the settings it needs.
 
 ### Set up, once
 

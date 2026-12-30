@@ -60,70 +60,87 @@ Apple Maps on the iPhone, then clicks **Stop**.
 
 The Mac app is finished. It needs no VPN and no renewal, and it also works over Wi-Fi.
 
-## 3. SideStore on the iPhone
+## 3. The loopback VPN
 
-The iPhone app needs iOS 27 or later. SideStore signs it with the person's Apple ID, and renews it every 7 days on the phone.
-A free Apple ID allows three such apps at a time, and SideStore is one of them.
+An iPhone app cannot reach its own phone's developer service without it. No traffic goes to a VPN company, and it is free.
+iOS allows one VPN at a time: if the person uses another one, tell them it has to be off while they simulate.
+An ordinary VPN cannot replace this one.
 
-**You:** skip this part if SideStore is already there:
+**Person:** installs [Clash Mi](https://apps.apple.com/app/clash-mi/id6744321968) on the iPhone, opens it once, and keeps the phone unlocked.
+
+**You:** send it the profile over the cable.
 
 ```sh
-xcrun devicectl device info apps --device "<name of the iPhone>" | grep -i sidestore
+xcrun devicectl device process launch --device "<name of the iPhone>" --payload-url \
+    'clashmi://install-config?url=https%3A%2F%2Fraw.githubusercontent.com%2FStikDebug%2FStikDebug%2Fa70698fb4d720c8dfcbe98b444e28ebfb8fe2b36%2Floopback.yaml&name=loopback.yaml' \
+    com.nebula.clashmi
 ```
 
-**You:** get iloader, the tool that installs SideStore. It is only official from this address.
+**Person:** accepts the profile, selects **loopback.yaml**, turns the VPN on and allows it.
+
+## 4. The iPhone app
+
+It needs iOS 27 or later. iloader signs it with the person's Apple ID and installs it over the cable.
+With a free Apple ID it works for 7 days, and three such apps are allowed at a time.
+
+**You:** get iloader. It is only official from this address.
 
 ```sh
 curl -fL -o ~/Downloads/iloader.dmg https://github.com/nab138/iloader/releases/latest/download/iloader-darwin-universal.dmg
 open ~/Downloads/iloader.dmg
+open -R build/geoport-unslop.ipa
 ```
 
 **Person:**
 
 1. Drags iloader to Applications, opens it and signs in with their Apple ID.
-2. Selects the iPhone, then **Install SideStore (Stable)**.
+2. Selects the iPhone, clicks **Import IPA** and chooses `geoport-unslop.ipa`, which Finder now shows.
 3. On the iPhone: Settings › General › VPN & Device Management › their Apple ID › **Trust**.
 
-**You:** run the check above again. SideStore must be listed now.
-
-## 4. The loopback VPN
-
-An iPhone app cannot reach its own phone's developer service without it. No traffic goes to a VPN company.
-iOS allows one VPN at a time: if the person uses another one, tell them it has to be off while they simulate, install or renew.
-
-**Person**, on the iPhone:
-
-1. Installs [Clash Mi](https://apps.apple.com/app/clash-mi/id6744321968), which is free.
-2. Opens this link in Safari to add the profile:
-   `clashmi://install-config?url=https%3A%2F%2Fraw.githubusercontent.com%2FStikDebug%2FStikDebug%2Fa70698fb4d720c8dfcbe98b444e28ebfb8fe2b36%2Floopback.yaml&name=loopback.yaml`
-3. Selects **loopback.yaml** in Clash Mi, turns the VPN on and allows it.
-4. Opens SideStore, allows local network access and signs in with the same Apple ID.
-
-SideStore's own guide uses WireGuard instead. If SideStore reports a VPN or connection problem with Clash Mi,
-follow <https://docs.sidestore.io/docs/installation/install> for SideStore. geoport-unslop itself still needs Clash Mi to simulate.
-
-## 5. The iPhone app
-
-**You:** put the IPA into SideStore's folder. Take the full bundle identifier from the check in part 3. It can have a suffix.
+**You:** check that it is there.
 
 ```sh
+xcrun devicectl device info apps --device "<name of the iPhone>" | grep -i geoport-unslop
+```
+
+## 5. Pair the iPhone app
+
+**Person**, on the iPhone, with Wi-Fi and Clash Mi on:
+
+1. Opens geoport-unslop, allows local network access, and chooses **While Using the App** for location.
+2. Taps **Pair this iPhone**. Then, in Settings › Privacy & Security › Developer Mode, taps **Pair with geoport-unslop**.
+3. Checks that the app shows a green **Ready**, chooses a place, taps **Simulate**, and later **Stop**.
+
+## 6. Renew without the Mac (optional)
+
+SideStore can renew the app on the phone. Signing in to it has failed for many people since November 2026, with
+`ADI native error -45063`. Tell the person this first, and only go on if they want to try.
+[This guide](https://github.com/SideStore/SideStore/issues/1790) follows the problem. It comes from a user, not from SideStore,
+and changes the sign-in server and the device details sent to Apple, so do not apply it without asking.
+
+**Person:**
+
+1. In iloader, clicks **Install SideStore (Stable)**.
+2. In SideStore › Settings › Connection Config, turns **Use Local VPN** off, sets **Device IP** to `10.7.0.1`, leaves the port empty
+   and taps **Confirm**. Then closes SideStore completely and opens it again. SideStore does not recognise Clash Mi as a VPN, so without this
+   it fails with `DeviceEndpointNotInitialized`.
+3. Signs in with the same Apple ID as in iloader.
+
+**You:** once that worked, put the IPA into SideStore's folder. Its bundle identifier can have a suffix.
+
+```sh
+xcrun devicectl device info apps --device "<name of the iPhone>" | grep -i sidestore
 xcrun devicectl device copy to --device "<name of the iPhone>" \
     --domain-type appDataContainer --domain-identifier "<bundle identifier of SideStore>" \
     --source build/geoport-unslop.ipa --destination Documents/geoport-unslop.ipa
 ```
 
-If that fails, run `open -R build/geoport-unslop.ipa`, and the **Person** sends the file to the iPhone with AirDrop and saves it to Files.
+**Person:** in SideStore › **My Apps**, taps **+** and chooses `geoport-unslop.ipa`, under On My iPhone › SideStore.
 
-**Person**, on the iPhone:
-
-1. In SideStore, opens **My Apps**, taps **+** and chooses `geoport-unslop.ipa`, under On My iPhone › SideStore.
-2. Opens geoport-unslop and allows local network and location access.
-3. On Wi-Fi, taps **Pair this iPhone**. Then, in Settings › Privacy & Security › Developer Mode, taps **Pair with geoport-unslop**.
-4. Checks that the app shows a green **Ready**, chooses a place, taps **Simulate**, and later **Stop**.
-
-## 6. Tell the person
+## 7. Tell the person
 
 - What is installed and what is not, and any step that did not work.
-- SideStore renews the app in the background. By hand: SideStore › My Apps › tap the days counter, with Clash Mi on.
-  If the 7 days pass without a renewal, the app no longer opens until it is renewed.
+- The iPhone app stops opening after 7 days. To renew it, connect the cable and import the same IPA in iloader again,
+  or tap the days counter in SideStore › My Apps if part 6 worked.
 - After a restart of the iPhone, the first simulation needs internet and takes longer.
+- The Mac app never expires, but it needs Xcode to stay installed.

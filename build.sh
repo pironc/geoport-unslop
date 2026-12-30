@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds build/geoport-unslop.ipa for the iPhone and build/geoport-unslop.app for the Mac.
-# The IPA is unsigned: SideStore, AltStore or Xcode signs it at install time.
+# The IPA is unsigned: iloader or SideStore signs it at install time.
 # Needs Xcode 27 with the iOS platform installed.
 set -e
 cd "$(dirname "$0")"
